@@ -3930,7 +3930,45 @@ async function recPlay(k, btn){
 async function recDel(k){ await idbDel('rec', k); recList(CUR.lesson); toast('已刪除'); }
 
 /* ===== AI 小智 ===== */
-const AI = { msgs: [], busy: false };
+const AI = { msgs: [], busy: false, live: null, _lt: 0 };
+const STREAM_OK = typeof ReadableStream === 'function' && typeof TextDecoder === 'function' && typeof Response !== 'undefined' && !!Response.prototype && ('body' in Response.prototype) && typeof AbortController === 'function' && typeof fetch === 'function';
+let CHAT_AC = null, CHAT_GONE = false;
+try { window.addEventListener('pagehide', function () { CHAT_GONE = true; try { if (CHAT_AC) { CHAT_AC.abort(); } } catch (e) {} }); window.addEventListener('pageshow', function () { CHAT_GONE = false; }); } catch (e) {}
+function readSSE(res, onDelta, idleMs, ac) {
+  var rd = res.body.getReader(), dec = new TextDecoder('utf-8'), buf = '', out = '', stop = '', err = '', cut = false, idle = 0, fin = false;
+  function arm() { clearTimeout(idle); idle = setTimeout(function () { cut = true; try { ac.abort(); } catch (e) {} }, idleMs); }
+  function eat(blk) {
+    blk.split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf('data:') !== 0) { return; }
+      var j; try { j = JSON.parse(line.slice(5).replace(/^\s+/, '')); } catch (e) { return; } if (!j) { return; }
+      if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta' && j.delta.text) { out += j.delta.text; try { onDelta(out); } catch (e) {} }
+      else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) { stop = j.delta.stop_reason; fin = true; }
+      else if (j.type === 'message_stop') { fin = true; }
+      else if (j.type === 'error') { err = (j.error && j.error.message) || 'stream error'; }
+    });
+  }
+  arm();
+  function pump() {
+    return rd.read().then(function (x) {
+      if (x.done) { return; }
+      arm(); buf += dec.decode(x.value, { stream: true });
+      var k; while ((k = buf.search(/\r?\n\r?\n/)) >= 0) { var blk = buf.slice(0, k); buf = buf.slice(k).replace(/^\r?\n\r?\n/, ''); eat(blk); }
+      return pump();
+    });
+  }
+  return pump().then(function () { if (buf.replace(/\s+/g, '')) { eat(buf); } }, function () { cut = true; }).then(function () { clearTimeout(idle); if (out && !fin) { cut = true; } return { out: out, stop: stop, err: err, cut: cut }; });   /* 沒收到結尾事件就斷了：當作被截斷 */
+}
+/* 小智回答邊收邊顯示（-st1205）：第一個字到才整頁重畫一次，之後只更新這一則內文（約每 0.1 秒）；串流中的回答不在 AI.msgs 裡，完成後才加入並走原本的完整渲染 */
+function aiLivePut(full){
+  const first = AI.live == null; AI.live = full;
+  if (first){
+    aiRender();
+    const e = document.getElementById('ailive'), b = document.getElementById('aimsgs'), m = e && e.closest('.m');
+    if (m && b){ try { b.scrollTop += m.getBoundingClientRect().top - b.getBoundingClientRect().top - 8; } catch(err){} }
+    return;
+  }
+  if (!AI._lt) AI._lt = setTimeout(() => { AI._lt = 0; const e = document.getElementById('ailive'); if (e && AI.live != null) e.innerHTML = mdFmt(AI.live); }, 100);
+}
 const aiOn = () => /^https?:\/\//i.test(CFG.aiEndpoint || '');
 /* ===== 範例問題庫 =====
    題目直接取自每一課自己的「核心問題」——那本來就是這一課要回答的那一問，
@@ -4136,7 +4174,7 @@ function aiRender(keep){
     : (lang() === 'en'
       ? `<div class="m a"><span>Peace to you. I am the AI Sage, your study companion.<br><br>Ask me anything in this lesson, or any question about Scripture and 321.<br><br>I will tell you which lesson and which verse an answer rests on, and I will mark whether it is what Scripture states plainly or how we have arranged it.</span></div>`
       : `<div class="m a"><span>平安！我是小智，你的 AI 屬靈小幫手。<br><br>你可以問我這一課的內容，或任何關於聖經與 321 的問題。<br><br>我會告訴你答案的依據在哪一課、哪一節經文，也會標明那是聖經明說的，還是我們的整理。</span></div>`);
-  if (AI.busy) box.insertAdjacentHTML('beforeend', '<div class="m a"><span>小智正在想…</span></div>');
+  if (AI.busy) box.insertAdjacentHTML('beforeend', AI.live != null ? '<div class="m a"><span><span class="tx" id="ailive">' + mdFmt(AI.live) + '</span></span></div>' : '<div class="m a"><span>小智正在想…</span></div>');
   bindBody(box);                                   // 排版後的經文出處也要能點開
   box.scrollTop = keep ? top : box.scrollHeight;
   $('#aibank').innerHTML = qsPanel();
@@ -4173,22 +4211,34 @@ async function aiSend(text){
   const sys = aiSystem() + XZ2.sysExtra();
   const hist = AI.msgs.filter(m => !m.crisis && !/^💛 /.test(m.text || '')).slice(-12).map(m => ({ role:m.role === 'user' ? 'user' : 'assistant', content:m.text }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
-  let acc = '', fail = '', n = 0;
+  let acc = '', fail = '', n = 0, noStream = false;
   try {
     for (;;){
       const ctrl = window.AbortController ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch(e){} }, 90000) : null;
+      let timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch(e){} }, 90000) : null;
       let stop = '', t = '';
+      const live = STREAM_OK && !!ctrl && !noStream; noStream = false;
       try {
+        const bodyO = { model: CFG.aiModel, max_tokens: XZ2.maxTokens(), system: sys,
+          messages: n ? hist.concat([{ role:'assistant', content:acc }, { role:'user', content:XZ2.contAsk() }]) : hist };
+        if (live) bodyO.stream = true;
         const res = await fetch(CFG.aiEndpoint, {
           method:'POST', headers:{'Content-Type':'application/json'}, signal: ctrl ? ctrl.signal : undefined,
-          body: JSON.stringify({ model: CFG.aiModel, max_tokens: XZ2.maxTokens(), system: sys,
-            messages: n ? hist.concat([{ role:'assistant', content:acc }, { role:'user', content:XZ2.contAsk() }]) : hist })
+          body: JSON.stringify(bodyO)
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const d = await res.json();
-        t = (d.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-        stop = d.stop_reason || d.finish_reason || '';
+        const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        if (live && /text\/event-stream/i.test(ct) && res.body && res.body.getReader){
+          if (timer){ clearTimeout(timer); timer = null; }     // 已經開始收字：改由「閒置 30 秒」把關
+          const g = await readSSE(res, part => aiLivePut(n ? XZ2.join(acc, part) : part), 30000, ctrl);
+          t = String(g.out || '').trim();
+          stop = (g.cut || g.err) ? 'max_tokens' : (g.stop || '');   // 中途斷線：當作被截斷，交給「接著寫」
+          if (!t){ noStream = true; continue; }                    // 空串流：改用非串流再試一次
+        } else {
+          const d = await res.json();
+          t = (d.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+          stop = d.stop_reason || d.finish_reason || '';
+        }
       } finally { if (timer) clearTimeout(timer); }
       if (!t) break;
       acc = n ? XZ2.join(acc, t) : t;
@@ -4199,6 +4249,7 @@ async function aiSend(text){
   } catch(e){
     fail = (e && e.name === 'AbortError') ? '等太久了，請再試一次。' : '連線出了狀況，請稍後再試。';
   }
+  clearTimeout(AI._lt); AI._lt = 0; AI.live = null;
   AI.msgs.push({ role:'assistant', text: acc || fail || '小智這次沒有回應內容，請再問一次。' });
   AI.busy = false; aiRender();
 }
@@ -7977,6 +8028,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
-<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205"></script>
+<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205"></script>
 </body>
 </html>
