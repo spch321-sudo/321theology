@@ -525,7 +525,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:26px 0}
 /* XZ2 · 小智最新功能共用套件（-xz1103）：回答對象十種、回答長度五段、讀者資料、慕道友信仰背景、設定頁區塊、滿版小智頁摘要列 */
 XZ2.init({
   app: 'theology', pfx: 'th1-',
-  lang: function () { try { return S.settings.lang || 'zh-Hant'; } catch (e) { return 'zh-Hant'; } },
+  lang: function () { try { return lang(); } catch (e) { return 'zh-Hant'; } },
   ctxWord: '課文脈絡', ctxWordZs: '课文脉络', ctxWordEn: 'the lesson context',
   qsLabel: ['對象範例題', '对象范例题', 'Examples for me'],
   reAnswer: function (m) { try { return aiReAnswer(m); } catch (e) { return false; } },
@@ -571,7 +571,15 @@ const CFG = {
     xiaochen: { name:'zh-CN-Xiaochen:DragonHDLatestNeural', label:'曉辰', desc:'高清女聲', lang:'zh' },
     brian   : { name:'en-US-Brian:DragonHDLatestNeural',    label:'Brian', desc:'Warm, steady male voice — default', lang:'en' },
     ava     : { name:'en-US-Ava:DragonHDLatestNeural',      label:'Ava', desc:'Warm female voice', lang:'en' },
-    andrew  : { name:'en-US-Andrew:DragonHDLatestNeural',   label:'Andrew', desc:'Friendly male voice', lang:'en' }
+    andrew  : { name:'en-US-Andrew:DragonHDLatestNeural',   label:'Andrew', desc:'Friendly male voice', lang:'en' },
+    nanami  : { name:'ja-JP-NanamiNeural',  label:'Nanami',  desc:'\u843d\u3061\u7740\u3044\u305f\u5973\u6027\u306e\u58f0', lang:'ja' },
+    keita   : { name:'ja-JP-KeitaNeural',   label:'Keita',   desc:'\u7a4f\u3084\u304b\u306a\u7537\u6027\u306e\u58f0', lang:'ja' },
+    sunhi   : { name:'ko-KR-SunHiNeural',   label:'SunHi',   desc:'\ucc28\ubd84\ud55c \uc5ec\uc131 \uc74c\uc131', lang:'ko' },
+    injoon  : { name:'ko-KR-InJoonNeural',  label:'InJoon',  desc:'\ub530\ub73b\ud55c \ub0a8\uc131 \uc74c\uc131', lang:'ko' },
+    gadis   : { name:'id-ID-GadisNeural',   label:'Gadis',   desc:'Suara perempuan yang tenang', lang:'id' },
+    ardi    : { name:'id-ID-ArdiNeural',    label:'Ardi',    desc:'Suara laki-laki yang hangat', lang:'id' },
+    blessica: { name:'fil-PH-BlessicaNeural', label:'Blessica', desc:'Babaye nga tingog (Filipino voice, closest available)', lang:'ceb' },
+    angelo  : { name:'fil-PH-AngeloNeural', label:'Angelo',  desc:'Lalaki nga tingog (Filipino voice, closest available)', lang:'ceb' }
   }
 };
 
@@ -714,6 +722,7 @@ async function boot(){
     bootFail(e.message || String(e));
     return;
   }
+  await xlBoot();
   applyFS();
   applyOrig();
   bgWatch();
@@ -732,6 +741,7 @@ async function boot(){
 setTimeout(() => { if (!IDX) bootFail('等了十秒仍然沒有回應。'); }, 10000);
 window.hardReset = hardReset;
 async function getLesson(id){
+  if (xl()) await xlLesson(id);
   if (CACHE[id]) return CACHE[id];
   if (BUNDLE && BUNDLE.lessons[id]) return (CACHE[id] = BUNDLE.lessons[id]);
   return (CACHE[id] = await J('data/lessons/' + id + '.json'));
@@ -901,7 +911,7 @@ async function openLesson(id, depth){
 }
 function enLesson(L){
   if (lang() !== 'en' || !L) return L;
-  const e = ENC.lessons[L.id]; if (!e) return L;
+  const e = (xl() && (XP.lessons[L.id] || (XP.brief[L.id] && Object.assign({}, ENC.lessons[L.id], XP.brief[L.id])))) || ENC.lessons[L.id]; if (!e) return L;
   const o = Object.assign({}, L, { title:e.title, coreQuestion:e.q, oneLineTruth:e.t, memoryVerse:e.v });
   if (e.core8 || e.cardData || e.live4 || e.full || e.sermon){
     o.views = Object.assign({}, L.views);
@@ -1433,8 +1443,37 @@ ENC.lexgloss = {"正直":"upright","潔淨":"clean","真實":"true","清潔":"pu
 function PM(p, f){ const e = lang()==='en' && ENC.partmeta[p]; return e ? e[f] : (IDX.parts[p]||{})[f]; }
 function LG_(g){ return (lang()==='en' && ENC.lexgloss[g]) || g; }
 const EN_CLOSING = '<p><strong>The limits of this lesson</strong></p><p>What has been arranged in this lesson is a part of what we are presently able to understand. God\'s truth is greater than our framework, and greater than 321. If one day you see in Scripture a light different from this lesson, follow Scripture, and do not follow us.</p><p class="quote">\u201cOh the depth of the riches both of the wisdom and the knowledge of God! How unsearchable are his judgments, and his ways past tracing out!\u201d (<a class="vs" data-ref="\u7f8511:33">Romans 11:33</a>)</p>';
-const LANGS = { 'zh-Hant':'\u7e41\u9ad4\u4e2d\u6587', 'zh-Hans':'\u7b80\u4f53\u4e2d\u6587', 'en':'English' };
-const lang = () => (S.settings && S.settings.lang) || 'zh-Hant';
+const LANGS = { 'zh-Hant':'\u7e41\u9ad4\u4e2d\u6587', 'zh-Hans':'\u7b80\u4f53\u4e2d\u6587', 'en':'English', 'ja':'\u65e5\u672c\u8a9e', 'ko':'\ud55c\uad6d\uc5b4', 'id':'Bahasa Indonesia', 'ceb':'Cebuano' };
+/* XLENGINE：日、韓、印尼、宿霧語走「英文管線＋在地化層」。lang() 對這四種語言回傳 'en'，xl() 才是真正的語言碼 */
+const XLS = { ja:'Japanese', ko:'Korean', id:'Indonesian', ceb:'Cebuano' };
+const xl = () => { const k = S.settings && S.settings.lang; return XLS[k] ? k : null; };
+const lang = () => { const k = (S.settings && S.settings.lang) || 'zh-Hant'; return XLS[k] ? 'en' : k; };
+const XP = { lessons:{}, brief:{}, ui:null, uiKeys:null, uiRe:null, books:{}, ready:false };
+async function xlBoot(){
+  const x = xl(); if (!x) return;
+  try { document.body.lang = x; } catch(e){}
+  try {
+    const [ui, cm] = await Promise.all([J('i18n/' + x + '/ui.json').catch(() => null), J('i18n/' + x + '/common.json').catch(() => null)]);
+    if (ui){ XP.ui = ui.m || {}; XP.uiRe = (ui.re || []).map(r => [new RegExp(r[0], r[1] || 'g'), r[2]]);
+      XP.uiKeys = Object.keys(XP.ui).filter(k => k.length >= 10).sort((a, b) => b.length - a.length); }
+    if (cm){ XP.books = cm.books || {}; XP.brief = cm.lessons || {};
+      ['parts','groups','topics','loci'].forEach(k => { if (cm[k]) ENC[k] = cm[k]; }); }
+  } catch(e){}
+  XP.ready = true;
+}
+async function xlLesson(id){
+  const x = xl(); if (!x || XP.lessons[id]) return;
+  try { XP.lessons[id] = await J('i18n/' + x + '/' + id + '.json'); } catch(e){}
+}
+function xlTr(o){
+  if (!XP.ui) return o;
+  const k = o.trim(); if (XP.ui[k] != null) return o.replace(k, XP.ui[k]);
+  let r = o;
+  for (let i = 0; i < XP.uiKeys.length; i++){ const a = XP.uiKeys[i]; if (r.indexOf(a) >= 0) r = r.split(a).join(XP.ui[a]); }
+  for (let i = 0; i < XP.uiRe.length; i++) r = r.replace(XP.uiRe[i][0], XP.uiRe[i][1]);
+  return r;
+}
+const xlWant = () => xl() || (lang() === 'en' ? 'en' : 'zh');
 /* 長句自動併入片語層：EN 字典中 9 個中文字以上者，可處理跨行與內插的段落 */
 const ENPALL = ENP.concat(Object.keys(EN)
   .filter(k => ((k.match(/[\u4e00-\u9fff]/g)||[]).length >= 9))
@@ -1444,14 +1483,14 @@ function tr(t){
   const L = lang();
   if (L === 'zh-Hans') return toSC(s);
   if (L === 'en'){
-    const k = s.trim(); if (EN[k]) return s.replace(k, EN[k]);
+    const k = s.trim(); if (EN[k]) return xl() ? xlTr(s.replace(k, EN[k])) : s.replace(k, EN[k]);
     let o = s;
     for (let i = 0; i < ENPALL.length; i++){ const a = ENPALL[i][0];
       if (o.indexOf(a) >= 0) o = o.split(a).join(ENPALL[i][1]); }
     for (let i = 0; i < ENRE.length; i++) o = o.replace(ENRE[i][0], ENRE[i][1]);
     if (!/[\u4e00-\u9fff]/.test(o))
       for (let i = 0; i < ENPUNCT.length; i++) o = o.replace(ENPUNCT[i][0], ENPUNCT[i][1]);
-    return o;
+    return xl() ? xlTr(o) : o;
   }
   return s;
 }
@@ -1459,6 +1498,7 @@ function tr(t){
 function refDisp(k){
   if (lang() !== 'en') return k;
   const m = String(k).match(/^([^0-9]+)(.*)$/);
+  if (xl() && m && XP.books[m[1]]) return XP.books[m[1]] + ' ' + m[2];
   return m && BOOKS_EN[m[1]] ? BOOKS_EN[m[1]] + ' ' + m[2] : k;
 }
 /* 英文模式下的課程資料：標題、核心問題、金句一律取英文版 */
@@ -2040,7 +2080,7 @@ function vMe(){
       <p class="muted" style="margin-top:10px">預設為「大」。長輩使用建議「特大」以上。</p></div>
 
     <div class="card"><p class="eyebrow">真人語音</p>
-      ${rvOn() ? `<div class="btnrow">${Object.keys(CFG.ttsVoices).filter(k => CFG.ttsVoices[k].lang === (lang()==='en'?'en':'zh')).map(k =>
+      ${rvOn() ? `<div class="btnrow">${Object.keys(CFG.ttsVoices).filter(k => CFG.ttsVoices[k].lang === xlWant()).map(k =>
           `<button class="btn ${curVoiceKey()===k?'pri':''}" onclick="setVoice('${k}')">${CFG.ttsVoices[k].label}</button>`).join('')}</div>
         <p class="muted" style="margin:10px 0 0">${esc(CFG.ttsVoices[curVoiceKey()].desc)}</p>
         <p class="eyebrow" style="margin-top:18px">語速</p>
@@ -2096,7 +2136,7 @@ function vMe(){
     r.readAsText(f);
   };
 }
-function setVoice(k){ if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {};
+function setVoice(k){ if (xl()) S.settings['voice_' + xl()] = k; else if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {};
   vMe(); toast(lang()==='en' ? ('Switched to ' + CFG.ttsVoices[k].label) : ('已換成' + CFG.ttsVoices[k].label)); }
 function setRate(r){ S.settings.rate = r; save(); rv.url = {}; vMe(); }
 async function clearVoiceCache(){
@@ -2199,7 +2239,7 @@ $('#fsz').onclick = () => { S.settings.fs = (S.settings.fs + 1) % 4; save(); app
 function vSettings(){
   const L = lang();
   const voices = rvOn() ? `<p class="eyebrow" style="margin-top:22px">真人語音</p>
-      <div class="btnrow">${Object.keys(CFG.ttsVoices).filter(k => CFG.ttsVoices[k].lang === (lang()==='en'?'en':'zh')).map(k =>
+      <div class="btnrow">${Object.keys(CFG.ttsVoices).filter(k => CFG.ttsVoices[k].lang === xlWant()).map(k =>
         `<button class="btn ${curVoiceKey()===k?'pri':''}" onclick="setVoice2('${k}')">${CFG.ttsVoices[k].label}</button>`).join('')}</div>
       <p class="muted" style="margin:10px 0 0;font-size:.78em">${esc(CFG.ttsVoices[curVoiceKey()].desc)}</p>
       <p class="eyebrow" style="margin-top:18px">語速</p>
@@ -2281,13 +2321,14 @@ function spkDiagCopy(){
   catch(e){ toast('請長按選取複製'); }
 }
 function setFS2(i){ S.settings.fs = i; save(); applyFS(); vSettings(); }
-function setVoice2(k){ if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {}; vSettings(); }
+function setVoice2(k){ if (xl()) S.settings['voice_' + xl()] = k; else if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {}; vSettings(); }
 function setRate2(r){ S.settings.rate = r; save(); rv.url = {}; vSettings(); }
 $('#gear').onclick = () => vSettings();
 /* 任何區塊重繪後自動套用語言（含小智回覆、彈出層、分頁） */
 function watchLang(){
   if (lang() === 'zh-Hant') return;
   document.documentElement.lang = lang();
+  if (xl()) { try { document.body.lang = xl(); } catch(e){} }
   paintLang(document.body);
   const mo = new MutationObserver(ms => {
     if (LANGBUSY) return;
@@ -2402,10 +2443,11 @@ function rvUnlock(){
   rv.unlocked = true;
 }
 function curVoiceKey(){
-  const want = lang() === 'en' ? 'en' : 'zh';
-  const k = want === 'en' ? (S.settings.voiceEn || 'brian') : (S.settings.voice || 'yunfan');
+  const want = xlWant();
+  const DEFV = { en:'brian', zh:'yunfan', ja:'nanami', ko:'sunhi', id:'gadis', ceb:'blessica' };
+  const k = want === 'en' ? (S.settings.voiceEn || 'brian') : want === 'zh' ? (S.settings.voice || 'yunfan') : (S.settings['voice_' + want] || DEFV[want]);
   if (CFG.ttsVoices[k] && CFG.ttsVoices[k].lang === want) return k;
-  return want === 'en' ? 'brian' : 'yunfan';
+  return DEFV[want];
 }
 const rvVoice = () => (CFG.ttsVoices[curVoiceKey()] || CFG.ttsVoices.yunfan).name;
 const rvRate  = () => { const pct = Math.round(((S.settings.rate || 1) - 1) * 100);
@@ -3305,7 +3347,7 @@ function dlRender(){
     ? `<button class="on" onclick="dlCancel()">停止下載</button>
        <span class="dlbar"><i style="width:${pct}%"></i></span>
        <span class="dlt">${DL.done}/${DL.total}</span>`
-    : `<button onclick="dlLesson()">⤓ 下載這一課的朗讀語音</button>
+    : `<button onclick="dlLesson()" style="white-space:normal;max-width:100%">⤓ 下載這一課的朗讀語音</button>
        <span class="dlt">下載後離線也能聽</span>`;
 }
 function dlCancel(){ DL.stop = true; DL.on = false; dlRender(); toast('已停止下載'); }
@@ -4062,6 +4104,11 @@ function aiContext(){
   return P.join('\n');
 }
 function aiSystem(){
+  let r = aiSystem0();
+  if (xl()) r += '\n\n[Language] Always answer in ' + XLS[xl()] + ' (natural, warm, correct), whatever language the question is written in. Keep Scripture references in the usual local form of that language and quote Scripture in that language.';
+  return r;
+}
+function aiSystem0(){
   const L = [
     (lang() === 'en'
       ? 'You are the "AI Sage", the study companion inside the 321 Theology app — like a friend reading alongside the user: humble, warm and full of hope. Always refer to yourself as the AI Sage.'
@@ -8028,6 +8075,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
-<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205"></script>
+<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209"></script>
 </body>
 </html>
