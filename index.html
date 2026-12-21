@@ -2138,7 +2138,7 @@ function vMe(){
 }
 function setVoice(k){ if (xl()) S.settings['voice_' + xl()] = k; else if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {};
   vMe(); toast(lang()==='en' ? ('Switched to ' + CFG.ttsVoices[k].label) : ('已換成' + CFG.ttsVoices[k].label)); }
-function setRate(r){ S.settings.rate = r; save(); rv.url = {}; vMe(); }
+function setRate(r){ S.settings.rate = r; save(); rv.url = {}; rvRateSync(); vMe(); }
 async function clearVoiceCache(){
   try { const ks = await idbKeys('audio'); for (const k of ks) await idbDel('audio', k); } catch(e){}
   rv.url = {}; toast('語音快取已清除');
@@ -2322,7 +2322,7 @@ function spkDiagCopy(){
 }
 function setFS2(i){ S.settings.fs = i; save(); applyFS(); vSettings(); }
 function setVoice2(k){ if (xl()) S.settings['voice_' + xl()] = k; else if (lang()==='en') S.settings.voiceEn = k; else S.settings.voice = k; save(); rv.url = {}; vSettings(); }
-function setRate2(r){ S.settings.rate = r; save(); rv.url = {}; vSettings(); }
+function setRate2(r){ S.settings.rate = r; save(); rv.url = {}; rvRateSync(); vSettings(); }
 $('#gear').onclick = () => vSettings();
 /* 任何區塊重繪後自動套用語言（含小智回覆、彈出層、分頁） */
 function watchLang(){
@@ -2418,7 +2418,7 @@ const SILENT_LOOP = 'data:audio/wav;base64,UklGRqQ+AABXQVZFZm10IBAAAAABAAEAQB8AA
 /* 兩個播放器輪流用：一個在播，另一個先把下一段載好 */
 function rvMake(){
   const a = document.createElement('audio');
-  a.preload = 'auto';
+  a.preload = 'auto'; rvApplyRate(a);
   try { a.playsInline = true; a.setAttribute('playsinline','');
         a.setAttribute('webkit-playsinline',''); } catch(e){}
   a.style.cssText = 'position:absolute;width:0;height:0;opacity:0;pointer-events:none';
@@ -2452,6 +2452,18 @@ function curVoiceKey(){
 const rvVoice = () => (CFG.ttsVoices[curVoiceKey()] || CFG.ttsVoices.yunfan).name;
 const rvRate  = () => { const pct = Math.round(((S.settings.rate || 1) - 1) * 100);
                         return (pct >= 0 ? '+' : '') + pct + '%'; };
+/* sp1222：真人語音一律以正常語速（+0%）向雲端合成，同一句話不論語速共用一份錄音與快取；
+   快慢改由本機 playbackRate 調整（音調不變）。倍率由 rvRate() 解析，不硬編。
+   （整課接成的長音軌 spkBuild 也是正常語速的 WAV，播放時同樣套 playbackRate；標記用 currentTime＝媒體時間，不受影響） */
+function rvApplyRate(a){
+  try {
+    const p = parseFloat(rvRate()); let f = 1 + (isFinite(p) ? p : 0) / 100; if (!(f > 0)) f = 1;
+    a.defaultPlaybackRate = f; a.playbackRate = f;
+    a.preservesPitch = true; a.webkitPreservesPitch = true; a.mozPreservesPitch = true;
+  } catch(e){}
+}
+/* 使用者改語速：立刻套到播放器（播放中也立刻生效） */
+function rvRateSync(){ try { (rv.els || (rv.audio ? [rv.audio] : [])).forEach(rvApplyRate); } catch(e){} }
 /* ===== 朗讀前：把經文簡寫展開成完整卷名，例如 林後12:9 → 哥林多後書12章9節 ===== */
 const BOOKS = {
   '創':'創世記','出':'出埃及記','利':'利未記','民':'民數記','申':'申命記',
@@ -2599,12 +2611,12 @@ function rvChunks(text){
 async function rfTtsBlob(piece){
   if (window.RF1105 && RF1105.net) return RF1105.net(piece);
   const res = await fetch(CFG.ttsEndpoint, { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ voice: rvVoice(), rate: rvRate(), sil:140, silc:140, sile:260, text: piece }) });
+    body: JSON.stringify({ voice: rvVoice(), rate: '+0%', sil:140, silc:140, sile:260, text: piece }) });
   if (!res.ok) throw new Error('TTS ' + res.status);
   return res.blob();
 }
 async function rvPiece(piece){
-  const key = rvVoice() + '|' + rvRate() + '|' + piece;
+  const key = rvVoice() + '|+0%|' + piece;   /* sp1222 */
   if (rv.url[key]) return rv.url[key];
   try { const b = await idbGet('audio', key);
     if (b){ const u = URL.createObjectURL(b); rv.url[key] = u; return u; } } catch(e){}
@@ -2654,7 +2666,7 @@ function rvSpeak(text, onDone){
     if (i >= q.length){ rvStop(); speakMark(false); rv.onDone && rv.onDone(); return; }
     rvPiece(q[i]).then(url => {
       if (my !== rv.token) return;
-      a.onended = null; a.onerror = null; a.src = url;
+      a.onended = null; a.onerror = null; rvApplyRate(a); a.src = url;
       a.onended = () => { if (my === rv.token) at(i+1); };
       a.onerror = () => sysChunk(q[i], () => { if (my === rv.token) at(i+1); });
       const p = a.play();
@@ -3234,7 +3246,7 @@ function spkCtx(){
 }
 /* 取這一段的音檔本體（快取優先）。rvPiece 回傳的是網址，這裡要的是檔案本身 */
 async function rvBlob(piece){
-  const key = rvVoice() + '|' + rvRate() + '|' + piece;
+  const key = rvVoice() + '|+0%|' + piece;   /* sp1222 */
   try { const b = await idbGet('audio', key); if (b) return b; } catch(e){}
   const blob = await rfTtsBlob(piece);   // rf1105：逾時＋斷路器（RF1105.net）
   try { idbPut('audio', key, blob); } catch(e){}
@@ -3325,6 +3337,7 @@ function spkRun(ch, k, my){
     if (cur.k !== SPK.i){ SPK.i = cur.k; spkMark(SPK.segs[cur.k]); drawBar(); }
   };
   a.onended = () => { if (my === SPK.token) spkNext(ch.to + 1, my, 0); };
+  rvApplyRate(a);   /* sp1222：設 src 之前套語速 */
   a.src = ch.url;
   const start = () => { if (at.t > 0.05) { try { a.currentTime = at.t; } catch(e){} } };
   a.onloadedmetadata = start;
@@ -3374,6 +3387,7 @@ function spkPlaySeg(k, my){
     a.onended = () => { if (my === SPK.token) spkPlaySeg(k + 1, my); };
     a.onerror = () => { spkDiag('mediaerr', a.error && a.error.code);
                         if (my === SPK.token) spkPlaySeg(k + 1, my); };
+    rvApplyRate(a);   /* sp1222 */
     a.src = url;
     const p = a.play();
     if (p && p.catch) p.catch(e => { spkDiag('play', e && e.name);
@@ -7905,7 +7919,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
       n++;
       var ctrl = window.AbortController ? new AbortController() : null, tm = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, ms) : 0;
       return fetch(CFG.ttsEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl ? ctrl.signal : undefined,
-        body: JSON.stringify({ voice: rvVoice(), rate: rvRate(), sil: 140, silc: 140, sile: 260, text: piece }) })
+        body: JSON.stringify({ voice: rvVoice(), rate: '+0%', sil: 140, silc: 140, sile: 260, text: piece }) })
         .then(function (res) { if (!res.ok) throw new Error('TTS ' + res.status); return res.blob(); })
         .then(function (b) { clearTimeout(tm); RF.lastFail = 0; return b; }, function (e) {
           clearTimeout(tm);
@@ -8149,7 +8163,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
-<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h"></script>
-<script src="bgm321.js?v=bg1221h"></script>
+<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h-sp1222"></script>
+<script src="bgm321.js?v=bg1221h-sp1222"></script>
 </body>
 </html>
