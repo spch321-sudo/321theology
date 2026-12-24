@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script>/* xc321-native：裝置語音，中文優先曉辰 */(function(){try{var ss=window.speechSynthesis;if(!ss||ss.__xc)return;var sp=ss.speak.bind(ss);ss.__xc=1;ss.speak=function(u){try{if(u&&!u.voice&&/^zh/i.test(u.lang||'')){var vs=ss.getVoices()||[];for(var i=0;i<vs.length;i++){if(/曉辰|晓辰|Xiaochen/i.test(vs[i].name||'')){u.voice=vs[i];u.lang=vs[i].lang||u.lang;break;}}}}catch(e){}return sp(u);};}catch(e){}})();</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=5">
 <meta name="theme-color" content="#0D3988">
@@ -566,9 +568,9 @@ const CFG = {
   aiModel    : 'claude-sonnet-4-6',
   ttsEndpoint: 'https://azure-tts.spch321.workers.dev',
   ttsVoices  : {
-    yunfan  : { name:'zh-CN-Yunfan:DragonHDLatestNeural',   label:'雲帆', desc:'高清男聲 · 預設', lang:'zh' },
+    yunfan  : { name:'zh-CN-Yunfan:DragonHDLatestNeural',   label:'雲帆', desc:'高清男聲', lang:'zh' },
     yunjhe  : { name:'zh-TW-YunJheNeural',                  label:'雲哲', desc:'溫潤親切男聲', lang:'zh' },
-    xiaochen: { name:'zh-CN-Xiaochen:DragonHDLatestNeural', label:'曉辰', desc:'高清女聲', lang:'zh' },
+    xiaochen: { name:'zh-CN-Xiaochen:DragonHDLatestNeural', label:'曉辰', desc:'高清女聲 · 預設', lang:'zh' },
     brian   : { name:'en-US-Brian:DragonHDLatestNeural',    label:'Brian', desc:'Warm, steady male voice — default', lang:'en' },
     ava     : { name:'en-US-Ava:DragonHDLatestNeural',      label:'Ava', desc:'Warm female voice', lang:'en' },
     andrew  : { name:'en-US-Andrew:DragonHDLatestNeural',   label:'Andrew', desc:'Friendly male voice', lang:'en' },
@@ -612,13 +614,13 @@ const idbKeys = st => db().then(d => new Promise(res => {
 
 /* ===== 儲存 ===== */
 const KEY = 'g321theo';
-const DEF = { settings:{ fs:1, depth:'core8', voice:'yunfan', voiceEn:'brian', rate:1, follow:1, hlc:'', orig:1, lang:'zh-Hans', bg:1, aiPos:null, aiHintShown:false },
+const DEF = { settings:{ fs:1, depth:'core8', voice:'xiaochen', voiceEn:'brian', rate:1, follow:1, hlc:'', orig:1, lang:'zh-Hans', bg:1, aiPos:null, aiHintShown:false },
   progress:{}, notes:{}, marks:{}, last:null, memory:{}, favs:[], foldParts:{}, noteOpen:{} };
 let S = (() => { try { const o = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}'));
     o.settings = Object.assign({}, DEF.settings, o.settings || {}); o.marks = o.marks || {};
     if (!Array.isArray(o.favs)) o.favs = [];
     if (!o.foldParts || typeof o.foldParts !== 'object') o.foldParts = {};
-    if (!o.noteOpen || typeof o.noteOpen !== 'object') o.noteOpen = {}; return o; } catch(e){ return JSON.parse(JSON.stringify(DEF)); } })();
+    if (!o.noteOpen || typeof o.noteOpen !== 'object') o.noteOpen = {}; if (!o.settings.xc1224) { o.settings.voice = 'xiaochen'; o.settings.xc1224 = 1; }   /* 預設朗讀聲音：曉辰（舊使用者一次性轉換） */ return o; } catch(e){ return JSON.parse(JSON.stringify(DEF)); } })();
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
   catch(e){
@@ -2444,8 +2446,8 @@ function rvUnlock(){
 }
 function curVoiceKey(){
   const want = xlWant();
-  const DEFV = { en:'brian', zh:'yunfan', ja:'nanami', ko:'sunhi', id:'gadis', ceb:'blessica' };
-  const k = want === 'en' ? (S.settings.voiceEn || 'brian') : want === 'zh' ? (S.settings.voice || 'yunfan') : (S.settings['voice_' + want] || DEFV[want]);
+  const DEFV = { en:'brian', zh:'xiaochen', ja:'nanami', ko:'sunhi', id:'gadis', ceb:'blessica' };
+  const k = want === 'en' ? (S.settings.voiceEn || 'brian') : want === 'zh' ? (S.settings.voice || 'xiaochen') : (S.settings['voice_' + want] || DEFV[want]);
   if (CFG.ttsVoices[k] && CFG.ttsVoices[k].lang === want) return k;
   return DEFV[want];
 }
@@ -8163,7 +8165,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
-<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h-sp1222-pn1222"></script>
+<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h-sp1222-pn1222-xc1224"></script>
 <script src="bgm321.js?v=bg1221h-sp1222"></script>
 </body>
 </html>
