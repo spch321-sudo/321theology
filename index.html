@@ -6800,7 +6800,7 @@ function mx_strBytes(s){const a=new Uint8Array(s.length);for(let i=0;i<s.length;
     if (!b) return saveImg();
     const f = new File([b], fileBase() + (outMime === 'image/jpeg' ? '.jpg' : '.png'), { type: outMime });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], text: sc(verseText() + (item.ref ? '\n—— ' + item.ref : '')) }); return; }
+      try { await navigator.share({ files: [f] }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
     }
     saveImg();
@@ -8173,7 +8173,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
-<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h-sp1222-pn1222-xc1224-mem1225-ch1225"></script>
+<script src="cpar.js?v=g321theo-v7.3.2-k3m-vp1023-co1-gp1103-au1103-xz1103-xzm1103-md1104-rf1105-cs1109-xj1205-st1205-xl1209-pn1220-bg1221h-sp1222-pn1222-xc1224-mem1225-ch1225-sh1226"></script>
 <script src="bgm321.js?v=bg1221h-sp1222"></script>
 <script src="chat321.js?v=ch1225"></script>
 <script src="mem321.js?v=mem1225"></script>
