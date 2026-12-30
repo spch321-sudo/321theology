@@ -171,7 +171,8 @@ input,textarea,select{min-width:0;max-width:100%;}
     whereZh: '工具頁的「我的小家」', whereEn: 'the “My Small Group” card',
     wordZh: '學習', wordEn: 'study',
     hintZh: '讀完一課，或讀幾段經文之後，按一下讓小家家人一起歡喜。', hintEn: 'After a lesson or a few verses, tap to share the joy with your group.',
-    goRead: leave
+    goRead: leave,
+    didToday: function () { try { var d = new Date(), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); return localStorage.getItem('tp_lastdone') === k; } catch (e) { return false; } }
   };
 })();
 </script>
